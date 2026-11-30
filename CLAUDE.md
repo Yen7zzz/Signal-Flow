@@ -59,8 +59,8 @@ SQLite (last 7 days) → AgglomerativeClustering (`all-MiniLM-L6-v2`, `distance_
 
 ## CI/CD (GitHub Actions)
 
-- `.github/workflows/daily_collect.yml` — runs `pipeline_a_transformer.py` at UTC 22:00 daily, then auto-commits updated `data/news.db` to main
-- `.github/workflows/weekly_digest.yml` — runs `pipeline_b.py` every Sunday at UTC 12:17 (= Taipei Sunday 20:17); the digest filename (`digests/YYYY-MM-DD.md`) is the runner's UTC date at execution time
+- `.github/workflows/daily_collect.yml` — runs `pipeline_a_transformer.py` at UTC 22:00 daily (GitHub usually starts it 4–8 hours late), then `python ci_notify.py check-daily` (emails `EMAIL_RECEIVERS` with a `⚠️ SignalFlow ...` subject if fewer than 40 articles were added in the last 3 hours), then auto-commits updated `data/news.db` to main. The install step must include `lxml_html_clean`: newer lxml split `lxml.html.clean` out, and without it `newspaper3k` (imported by `scraper.py`) fails at import — that broke every daily run from 2026-11-24. On any failure, `python3 ci_notify.py failure ...` sends an alert email. Shares `concurrency: news-db` with the weekly workflow so only one job writes `news.db` at a time.
+- `.github/workflows/weekly_digest.yml` — runs `pipeline_b.py`. Main trigger: `workflow_run` after `📥 每日新聞收集` succeeds; it only proceeds on a UTC Sunday when `digests/<UTC date>.md` doesn't exist yet, so the pack lands right after Sunday's daily collect (UTC ~02:00–06:00, Taipei Sunday morning/afternoon) instead of waiting for the cron. Backup: cron UTC Sunday 12:17 (= Taipei Sunday 20:17), skipped if today's file exists. `workflow_dispatch` always regenerates. The existence check runs before installing torch, so the daily no-op costs seconds. The digest filename (`digests/YYYY-MM-DD.md`) is the runner's UTC date at execution time. Fails (and emails an alert) when `digest_warnings.txt` exists, e.g. fewer than `MIN_WEEKLY_ARTICLES` articles.
 
 Secrets required in GitHub repo: `EMAIL_SENDER`, `EMAIL_PASSWORD`, `EMAIL_RECEIVERS`, `GEMINI_API_KEY` (in workflow env; not currently required by pipelines).
 
