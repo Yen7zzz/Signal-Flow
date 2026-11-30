@@ -6,6 +6,7 @@
 # 訊號追蹤（track_topics）是本機關鍵字/語意比對，非 LLM 判斷，保留。
 # ============================================================
 
+import re
 import sys
 import smtplib
 import logging
@@ -43,6 +44,41 @@ def get_source_tier(source: str) -> int:
         if keyword in s:
             return tier
     return config.SOURCE_TIER_DEFAULT
+
+
+# 網址裡的日期：/2026/11/20/ 或 /2026-11-20/（多數新聞網站），以及 DIGITIMES 的 a20261120XX
+_URL_DATE_RES = [
+    re.compile(r"/(20\d{2})[/-](\d{2})[/-](\d{2})(?:/|-|$)"),
+    re.compile(r"/a(20\d{2})(\d{2})(\d{2})[A-Z]{2}\d+"),
+]
+
+
+def url_date(url: str) -> str:
+    """從網址取出日期（YYYY-MM-DD）；沒有就回傳空字串"""
+    for rx in _URL_DATE_RES:
+        m = rx.search(url or "")
+        if m:
+            y, mo, d = m.groups()
+            if 1 <= int(mo) <= 12 and 1 <= int(d) <= 31:
+                return f"{y}-{mo}-{d}"
+    return ""
+
+
+def format_event_date(article: dict) -> str:
+    """
+    事件的「發布時間」欄位：RSS 發布日；退回收集日時標「（收集日）」；
+    網址含日期且與發布日不同時，另外標出網址日期（RSS 日期常比原文晚 1–2 天，
+    例如 DIGITIMES 11/20 的稿 RSS 寫 11/22）。
+    """
+    published = (article.get("published") or "").strip()
+    shown = format_published_date(published, "")
+    if shown == "未知":
+        created = (article.get("created_at") or "").strip()
+        shown = f"{created[:10]}（收集日）" if len(created) >= 10 else "未知"
+    u = url_date(article.get("url", ""))
+    if u and not shown.startswith(u):
+        shown += f"（網址日期 {u}）"
+    return shown
 
 
 def format_published_date(published: str, created_at: str = "") -> str:
@@ -135,8 +171,14 @@ def render_markdown(clustered_by_category: dict, stats: dict, topic_signals: dic
             lines.append(f"### {i}. {rep.get('title', '(無標題)')}")
             lines.append(f"- **報導數**：{size}")
             lines.append(f"- **來源**：{dedup_sources(all_in_cluster)}")
-            lines.append(f"- **發布時間**：{format_published_date(rep.get('published'), rep.get('created_at'))}")
+            lines.append(f"- **發布時間**：{format_event_date(rep)}")
             lines.append(f"- **全文**：{fulltext_status}")
+            if len(full_text) <= FULLTEXT_MIN_LEN:
+                # 代表文章只有 RSS 摘要，但同群其他報導有全文 → 指出那一篇，下游可以改讀它
+                with_text = [r for r in related if len(r.get("full_text") or "") > FULLTEXT_MIN_LEN]
+                if with_text:
+                    alt = with_text[0]
+                    lines.append(f"- **同群有全文**：{alt.get('title', '')} — {alt.get('url', '')}")
             lines.append(f"- **摘要**：{rep.get('summary') or ''}")
             lines.append(f"- **連結**：{rep.get('url', '')}")
             if size > 1:

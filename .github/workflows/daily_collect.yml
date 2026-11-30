@@ -7,6 +7,11 @@ on:
 permissions:
   contents: write
 
+# 與 weekly_digest.yml 共用：同一時間只有一個 job 會寫 data/news.db，避免 push 衝突
+concurrency:
+  group: news-db
+  cancel-in-progress: false
+
 jobs:
   collect:
     runs-on: ubuntu-latest
@@ -31,13 +36,18 @@ jobs:
           cache: 'pip'
 
       - name: 安裝套件
-        run: pip install feedparser transformers torch sentence-transformers trafilatura newspaper3k lxml requests
+        # lxml_html_clean：lxml 新版把 newspaper3k 需要的 lxml.html.clean 拆成獨立套件，
+        # 沒裝的話 scraper.py 一 import 就當掉（2026-11-24 起每日收集全失敗的原因）
+        run: pip install feedparser transformers torch sentence-transformers trafilatura newspaper3k lxml lxml_html_clean requests
 
       - name: 建立必要資料夾
         run: mkdir -p data logs
 
       - name: 執行每日新聞收集
         run: python pipeline_a_transformer.py
+
+      - name: 檢查今日新增篇數（太少就寄告警信）
+        run: python ci_notify.py check-daily
 
       - name: 儲存資料庫回 GitHub
         run: |
@@ -47,3 +57,7 @@ jobs:
           git diff --staged --quiet || git commit -m "🗞️ 每日新聞更新 $(date '+%Y-%m-%d')"
           git pull --rebase
           git push
+
+      - name: 失敗時寄告警信
+        if: failure()
+        run: python3 ci_notify.py failure "每日新聞收集"
