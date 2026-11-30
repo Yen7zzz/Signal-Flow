@@ -32,7 +32,8 @@ jobs:
           cache: 'pip'
 
       - name: 安裝套件
-        run: pip install feedparser scikit-learn sentence-transformers transformers torch trafilatura newspaper3k lxml requests
+        # lxml_html_clean：與 daily_collect.yml 相同，避免 newspaper3k import 失敗
+        run: pip install feedparser scikit-learn sentence-transformers transformers torch trafilatura newspaper3k lxml lxml_html_clean requests
 
       - name: 建立必要資料夾
         run: mkdir -p data logs digests
@@ -57,3 +58,7 @@ jobs:
             exit 1
           fi
           echo "無資料警告"
+
+      - name: 失敗時寄告警信
+        if: failure()
+        run: python ci_notify.py failure "每週新聞週報"
