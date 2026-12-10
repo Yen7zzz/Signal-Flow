@@ -160,23 +160,53 @@ def save_topic_signal(run_date: str, topic: str, hit_count: int, hit_urls: list[
         conn.commit()
 
 
-def get_last_topic_signal(topic: str) -> dict | None:
+def get_last_topic_signal(topic: str, before_run_date: str | None = None) -> dict | None:
     """
     撈指定主題最近一次的偵測結果。
+    before_run_date：只看這天以前的紀錄（同一週手動重跑時，不會拿本週自己當上週）
     回傳 {"run_date": ..., "hit_count": ...} 或 None（無歷史紀錄）
     """
     with get_connection() as conn:
         row = conn.execute("""
             SELECT run_date, hit_count
             FROM topic_signals
-            WHERE topic = ?
-            ORDER BY run_date DESC
+            WHERE topic = ? AND (? IS NULL OR run_date < ?)
+            ORDER BY run_date DESC, id DESC
             LIMIT 1
-        """, (topic,)).fetchone()
+        """, (topic, before_run_date, before_run_date)).fetchone()
 
     if row is None:
         return None
     return {"run_date": row[0], "hit_count": row[1]}
+
+
+def get_digest_totals(run_date: str, exclude_categories: tuple[str, ...] = ()) -> dict | None:
+    """
+    某一期週報存進 weekly_digests 的事件數與文章數（不含 exclude_categories），
+    訊號追蹤用來把上週命中數換算成比率。同一天重跑多次時只取每個分類最後一筆。
+    回傳 {"events": int, "articles": int}，該期沒有紀錄回傳 None。
+    """
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT category, articles FROM weekly_digests
+            WHERE id IN (
+                SELECT MAX(id) FROM weekly_digests WHERE run_date = ? GROUP BY category
+            )
+        """, (run_date,)).fetchall()
+    if not rows:
+        return None
+    events = articles = 0
+    for category, raw in rows:
+        if category in exclude_categories:
+            continue
+        try:
+            items = json.loads(raw) if raw else []
+        except (json.JSONDecodeError, TypeError):
+            items = []
+        for item in items if isinstance(items, list) else []:
+            events += 1
+            articles += int(item.get("cluster_size") or 1) if isinstance(item, dict) else 1
+    return {"events": events, "articles": articles}
 
 
 def get_last_digest_titles(category: str) -> list[str]:

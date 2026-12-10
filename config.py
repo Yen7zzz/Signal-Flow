@@ -39,10 +39,16 @@ RSS_FEEDS = {
     ],
 }
 
+# 訊號追蹤主題（語意比對，門檻 TOPIC_SIMILARITY_THRESHOLD）。
+# 2026-12-10：拿掉太寬的別名（semiconductor 會吃到所有半導體新聞；interest rate／rate hike
+# 會吃到印度升息、黃金新聞），加入油價、殖利率、記憶體。週報改用「每千事件」比率比較兩週。
 TRACKED_TOPICS = {
-    "AI 晶片": ["AI chip", "semiconductor", "GPU", "AI accelerator", "NPU", "neural processing"],
-    "Fed 利率": ["Federal Reserve", "interest rate", "Fed rate", "FOMC", "rate cut", "rate hike", "monetary policy"],
+    "AI 晶片":  ["AI chip", "GPU", "AI accelerator", "NPU", "neural processing", "Nvidia AI chips"],
+    "Fed 利率": ["Federal Reserve", "Fed rate", "FOMC", "Fed rate cut", "Fed chair Powell", "US interest rates"],
     "台積電":   ["TSMC", "Taiwan Semiconductor", "TSMC earnings", "chip foundry"],
+    "記憶體":   ["memory chip", "DRAM", "HBM", "NAND flash", "memory prices"],
+    "油價":     ["oil price", "crude oil", "Brent crude", "OPEC", "oil supply"],
+    "殖利率":   ["Treasury yield", "bond yields", "10-year Treasury", "bond market selloff"],
 }
 TOPIC_SIMILARITY_THRESHOLD = 0.4
 
@@ -98,3 +104,49 @@ TITLE_BLOCKLIST_PATTERNS = [
     r"\d+%\s*off",
     r"\$\d+\s*off",
 ]
+
+# ── 關注詞（2026-12-10 新增）──
+# 用途：
+#   1. 「未分類」裡命中關注詞的文章照樣抓全文（pipeline_a），
+#      命中的未分類群移到正文的「跨領域事件」區（pipeline_b）
+#   2. 各分類內排序加分（pipeline_b，見下方 WATCH_BONUS_*）
+# 分成持股（WATCH_HOLDINGS）與總經／產業（WATCH_MACRO）兩組，排序加分不同。
+# 格式：{顯示名: [regex, ...]}。預設不分大小寫；
+# 寫成 "(?-i:...)" 的部分要大小寫完全相同（用在 Grab、SoFi、KLA、Fed 這種容易撞到一般英文字的名稱）。
+# 增減持股時直接改這份清單。
+WATCH_HOLDINGS = {
+    "NVDA":  [r"\bnvidia\b", r"jensen huang", r"\bnvda\b", r"\bblackwell\b", r"\bgb[23]00\b", r"vera rubin"],
+    "SOFI":  [r"(?-i:\bSoFi\b)"],
+    "GRAB":  [r"(?-i:\bGrab\b)(?=\s+(?:Holdings|shares|stock|said|says|to|is|has|and|reports|posts|plans)\b|['’]s)"],
+    "MU":    [r"\bmicron\b"],
+    "TSM":   [r"\btsmc\b", r"taiwan semiconductor"],
+    "SKHY":  [r"\bsk ?hynix\b", r"\bhynix\b"],
+    "CRM":   [r"\bsalesforce\b"],
+    "KLAC":  [r"(?-i:\bKLA\b)", r"kla corp"],
+    "SPCX":  [r"\bspacex\b", r"\bstarlink\b"],
+    "AVGO":  [r"\bbroadcom\b"],
+    "FTNT":  [r"\bfortinet\b"],
+    "GOOG":  [r"\balphabet\b", r"\bgoogle\b", r"\bwaymo\b"],
+    "NOW":   [r"\bservicenow\b"],
+}
+WATCH_MACRO = {
+    "Fed 利率": [r"federal reserve", r"\bfomc\b", r"(?-i:\bFed\b)(?!\s+up\b)", r"\bpowell\b", r"rate (?:cut|hike)s?\b", r"interest rates?\b"],
+    "油價":     [r"\bcrude\b", r"\boil (?:price|prices|market|output|supply|demand|glut)", r"\bbrent\b", r"\bopec\b", r"\bwti\b"],
+    "殖利率":   [r"\btreasur(?:y|ies)\b", r"\bbond yields?\b", r"\byields? (?:rise|rose|fall|fell|climb|jump|drop)"],
+    "記憶體":   [r"\bhbm\d?\b", r"\bdram\b", r"\bnand\b", r"memory (?:chips?|sales|prices?|market)\b"],
+    "半導體政策": [r"export controls?\b", r"\bchips? (?:exports?|smuggling|bans?|production|market|supply|shortages?)", r"\bsemiconductors?\b", r"\bchipmakers?\b"],
+}
+WATCH_TERMS = {**WATCH_HOLDINGS, **WATCH_MACRO}
+
+# 正文排序分數＝報導數＋（命中持股 +3）＋（命中總經／產業詞 +1）
+# 例：1 篇的 NVDA 新聞（4 分）排在 3 篇的一般新聞前面，但排在 6 篇的大事件後面
+WATCH_BONUS_HOLDING = 3
+WATCH_BONUS_MACRO = 1
+
+# 未分類的群若「報導數 ≥ 3 且來自 ≥ 2 個來源」，即使沒命中關注詞也移到正文「跨領域事件」區
+CROSS_DOMAIN_MIN_SIZE = 3
+CROSS_DOMAIN_MIN_SOURCES = 2
+
+# 收錄窗口外的舊文：群內最新的日期（網址日期或 RSS 發布日）早於窗口起點超過這個天數，
+# 就移到報告最後的「舊聞」區（RSS 恢復收集時常把幾天前的舊文一次收進來）
+STALE_GRACE_DAYS = 2

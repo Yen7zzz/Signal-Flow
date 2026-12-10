@@ -70,8 +70,8 @@ jobs:
 
       - name: 安裝套件
         if: steps.check.outputs.skip == 'false'
-        # lxml_html_clean：與 daily_collect.yml 相同，避免 newspaper3k import 失敗
-        run: pip install feedparser scikit-learn sentence-transformers transformers torch trafilatura newspaper3k lxml lxml_html_clean requests
+        # 版本鎖在 requirements.txt，與 daily_collect.yml 相同
+        run: pip install -r requirements.txt
 
       - name: 建立必要資料夾
         if: steps.check.outputs.skip == 'false'
