@@ -15,6 +15,7 @@ from database import init_db, save_article, article_exists, update_full_text
 from classifier import NewsClassifier
 from scraper import fetch_full_text
 from cleanup_fulltext import clear_old_fulltext
+from relevance import watch_hits
 from config import (
     RSS_FEEDS, TITLE_BLOCKLIST, TITLE_BLOCKLIST_PATTERNS, FULLTEXT_RETENTION_DAYS,
     CLASSIFIER_THRESHOLD, UNCLASSIFIED_CATEGORY,
@@ -88,7 +89,8 @@ def run():
     total_existing     = 0   # 已在 DB（含同一輪其他 feed 已存過的重複 URL）
     total_classified   = 0   # 新存入，正常分類
     total_unclassified = 0   # 新存入，低於門檻歸入「未分類」
-    newly_saved_urls = []   # 收集本次新存入且正常分類的 URL，供全文抓取使用（未分類不抓全文）
+    total_uncl_watched = 0   # 未分類但命中關注詞（照樣抓全文）
+    newly_saved_urls = []   # 收集本次新存入且要抓全文的 URL：正常分類的，加上命中關注詞的未分類
 
     for category, feed_urls in RSS_FEEDS.items():
         print(f"\n📂 分類：{category}")
@@ -133,7 +135,14 @@ def run():
                 print(f"  ✅ [{result['score']:.2f}] {result['category']}：{article['title'][:50]}...")
             else:
                 total_unclassified += 1
-                print(f"  ❔ [{result['score']:.2f}] {UNCLASSIFIED_CATEGORY}：{article['title'][:50]}...")
+                # 跨領域新聞（例如同時牽涉政治、科技、財經的聽證會）三類分數被平分而進未分類，
+                # 但命中持股／總經關注詞的往往最重要：照樣抓全文，週報會把它們放進「跨領域事件」區
+                hits = watch_hits(text)
+                if hits:
+                    total_uncl_watched += 1
+                    newly_saved_urls.append(article["url"])
+                print(f"  ❔ [{result['score']:.2f}] {UNCLASSIFIED_CATEGORY}"
+                      f"{'（關注詞：' + '、'.join(hits) + '，抓全文）' if hits else ''}：{article['title'][:50]}...")
 
     # ── Step 4：並行抓取全文（只針對本次新存入的文章）──────────────
     if newly_saved_urls:
@@ -180,7 +189,8 @@ def run():
     print(f"🎉 完成！")
     print(f"   抓到：{total_fetched} 篇（另有黑名單擋掉 {total_blocked} 篇）")
     print(f"   已在 DB：{total_existing} 篇")
-    print(f"   新存入：{total_classified} 篇正常分類，{total_unclassified} 篇{UNCLASSIFIED_CATEGORY}")
+    print(f"   新存入：{total_classified} 篇正常分類，{total_unclassified} 篇{UNCLASSIFIED_CATEGORY}"
+          f"（其中 {total_uncl_watched} 篇命中關注詞，已抓全文）")
     logging.info(
         f"Pipeline A 完成，抓 {total_fetched} 篇（黑名單 {total_blocked}），已在 DB {total_existing}，"
         f"新分類 {total_classified}，新{UNCLASSIFIED_CATEGORY} {total_unclassified}"
